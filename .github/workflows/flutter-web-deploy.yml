@@ -25,7 +25,7 @@ jobs:
         run: flutter pub get
 
       - name: Build web
-        run: flutter build web --release --base-href "/NOMBRE-DE-TU-REPO/"
+        run: flutter build web --release --base-href "/chavarria-carpentry-web/"
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
