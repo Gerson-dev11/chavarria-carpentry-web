@@ -1,6 +1,7 @@
 import 'package:final_project/data/services/auth_service.dart';
 import 'package:final_project/data/services/cart_service.dart';
 import 'package:final_project/data/services/favorites_service.dart';
+import 'package:final_project/data/services/local_demo_services.dart';
 import 'package:final_project/data/services/pedidos.dart';
 import 'package:final_project/data/services/products_service.dart';
 import 'package:final_project/repositories/auth_repository.dart';
@@ -54,11 +55,22 @@ class _MyAppProvidersState extends State<MyAppProviders> {
   void initState() {
     super.initState();
 
-    _authRepository = AuthRepository(SupabaseAuthService());
-    _productRepository = ProductRepository(ProductService());
-    _cartRepository = CartRepository(CartService());
-    _favoritosRepository = FavoritosRepository(FavoritesService());
-    _pedidosRepository = PedidosRepository(PedidosService());
+    final useSupabase = SupabaseConfig.isConfigured;
+    _authRepository = AuthRepository(
+      useSupabase ? SupabaseAuthService() : LocalAuthService(),
+    );
+    _productRepository = ProductRepository(
+      useSupabase ? ProductService() : LocalProductService(),
+    );
+    _cartRepository = CartRepository(
+      useSupabase ? CartService() : LocalCartService(),
+    );
+    _favoritosRepository = FavoritosRepository(
+      useSupabase ? FavoritesService() : LocalFavoritesService(),
+    );
+    _pedidosRepository = PedidosRepository(
+      useSupabase ? PedidosService() : LocalPedidosService(),
+    );
 
     _authViewModel = AuthViewModel(_authRepository);
     _productViewModel = ProductViewModel(_productRepository);
