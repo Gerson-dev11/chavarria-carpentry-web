@@ -3,7 +3,10 @@ name: Build and Deploy Flutter Web
 on:
   push:
     branches:
-      - main  # O el branch que uses
+      - main
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -22,6 +25,10 @@ jobs:
         run: flutter pub get
 
       - name: Build web
-        run: flutter build web
+        run: flutter build web --release --base-href "/NOMBRE-DE-TU-REPO/"
 
-      # Puedes agregar otros pasos aquí, como deploy a Netlify o subir a GH Pages.
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web
