@@ -1,11 +1,17 @@
+import 'package:final_project/core/theme/app_colors.dart';
+import 'package:final_project/core/theme/app_tokens.dart';
+import 'package:final_project/core/theme/app_typography.dart';
+import 'package:final_project/core/widgets/app_container.dart';
+import 'package:final_project/core/widgets/storefront_action_button.dart';
+import 'package:final_project/core/widgets/storefront_footer.dart';
+import 'package:final_project/core/widgets/storefront_product_tile.dart';
 import 'package:final_project/viewmodels/productos/productos_viewmodel.dart';
 import 'package:final_project/viewmodels/servicios/favoritos.dart';
-import 'package:final_project/views/home/widgets/custom_appbar_universal.dart';
-import 'package:final_project/views/home/widgets/custom_footer.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+/// Página editorial de favoritos locales, reutilizando StorefrontProductGrid.
 class FavoritosPage extends StatelessWidget {
   const FavoritosPage({super.key});
 
@@ -13,185 +19,148 @@ class FavoritosPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final productVM = context.watch<ProductViewModel>();
     final favVM = context.watch<FavoritosViewModel>();
-    final isSmall = MediaQuery.of(context).size.width < 600;
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = AppBreakpoints.isDesktop(width);
+    final isMobile = AppBreakpoints.isMobile(width);
 
     final favoritos = productVM.todosLosProductos
         .where((p) => favVM.isFavorite(p.idProducto))
         .toList();
 
-    return UniversalTopBarWrapper(
-      allProducts: productVM.todosLosProductos,
-      expandedHeight: 280,
-      appBarColor: const Color(0xFF3E3E3E),
-      flexibleSpace: FlexibleSpaceBar(
-        background: Stack(
-          fit: StackFit.expand,
+    return ColoredBox(
+      color: AppColors.background,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Image.asset('assets/images/home2.png', fit: BoxFit.cover),
-            const ColoredBox(color: Color.fromRGBO(0, 0, 0, 0.45)),
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  'Mis Favoritos',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isSmall ? 28 : 36,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+            AppMaxWidthContainer(
+              padding: EdgeInsets.fromLTRB(
+                AppBreakpoints.horizontalPadding(width),
+                isMobile ? AppSpacing.lg : AppSpacing.xxl,
+                AppBreakpoints.horizontalPadding(width),
+                isMobile ? AppSpacing.xxl : AppSpacing.xxxl,
               ),
-            ),
-          ],
-        ),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: favVM.isLoading || productVM.isLoading
-                ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: CircularProgressIndicator(),
-                    ),
-                  )
-                : favoritos.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.all(32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: () => context.go('/'),
+                          child: Text(
+                            'Inicio',
+                            style: AppTypography.ui(
+                              fontSize: 12.5,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '/',
+                        style: AppTypography.ui(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      Text(
+                        'Favoritos',
+                        style: AppTypography.ui(
+                          fontSize: 12.5,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.end,
+                    spacing: AppSpacing.lg,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      Text(
+                        'Favoritos',
+                        style: AppTypography.editorial(
+                          fontSize: isDesktop ? 48 : (isMobile ? 34 : 40),
+                          fontWeight: FontWeight.w400,
+                          height: 1.08,
+                        ),
+                      ),
+                      Text(
+                        '${favoritos.length} ${favoritos.length == 1 ? 'pieza guardada' : 'piezas guardadas'}',
+                        style: AppTypography.ui(
+                          fontSize: 13.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  const Divider(height: 1, color: AppColors.border),
+                  const SizedBox(height: AppSpacing.xl),
+                  if (favVM.isLoading || productVM.isLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: AppSpacing.xxxl),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    )
+                  else if (favoritos.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.xxxl,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.favorite_border,
-                                size: 56, color: Colors.grey),
-                            const SizedBox(height: 12),
-                            const Text('No tienes productos favoritos aún.'),
-                            const SizedBox(height: 16),
-                            ElevatedButton(
-                              onPressed: () => context.go('/catalogo'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.orange,
-                                foregroundColor: Colors.white,
+                            Text(
+                              'Todavía no has guardado piezas.',
+                              style: AppTypography.editorial(
+                                fontSize: 30,
+                                fontWeight: FontWeight.w400,
                               ),
-                              child: const Text('Explorar catálogo'),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                              'Guarda tus muebles favoritos para compararlos más adelante o agregarlos a tu cotización.',
+                              style: AppTypography.ui(
+                                fontSize: 14.5,
+                                color: AppColors.textSecondary,
+                                height: 1.6,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.lg),
+                            StorefrontActionButton(
+                              label: 'Explorar catálogo',
+                              variant: StorefrontButtonVariant.link,
+                              showArrow: true,
+                              onPressed: () => context.go('/catalogo'),
                             ),
                           ],
                         ),
-                      )
-                    : LayoutBuilder(
-                        builder: (context, constraints) {
-                          int crossAxisCount = 2;
-                          if (constraints.maxWidth >= 1200) {
-                            crossAxisCount = 5;
-                          } else if (constraints.maxWidth >= 900) {
-                            crossAxisCount = 4;
-                          } else if (constraints.maxWidth >= 600) {
-                            crossAxisCount = 3;
-                          }
-
-                          return GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: favoritos.length,
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: crossAxisCount,
-                              crossAxisSpacing: 12,
-                              mainAxisSpacing: 12,
-                              childAspectRatio: 0.85,
-                            ),
-                            itemBuilder: (context, index) {
-                              final producto = favoritos[index];
-                              return Card(
-                                elevation: 2,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          const Icon(Icons.favorite,
-                                              color: Colors.red, size: 18),
-                                          IconButton(
-                                            icon: const Icon(
-                                              Icons.delete_outline,
-                                              color: Colors.grey,
-                                              size: 18,
-                                            ),
-                                            onPressed: () => favVM.toggleFavorite(
-                                              producto.idProducto,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      Expanded(
-                                        child: GestureDetector(
-                                          onTap: () => context.push(
-                                            '/producto/${producto.idProducto}',
-                                            extra: producto,
-                                          ),
-                                          child: Container(
-                                            decoration: BoxDecoration(
-                                              color: Colors.amber[50],
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                            ),
-                                            child: (producto.urlImagen ?? '')
-                                                    .isNotEmpty
-                                                ? Image.network(
-                                                    producto.urlImagen!,
-                                                    fit: BoxFit.contain,
-                                                    errorBuilder:
-                                                        (_, __, ___) =>
-                                                            const Icon(
-                                                      Icons.image_not_supported,
-                                                    ),
-                                                  )
-                                                : const Icon(
-                                                    Icons.image_not_supported,
-                                                  ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        producto.nombre,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13,
-                                        ),
-                                        textAlign: TextAlign.center,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '\$${producto.precioFinal.toStringAsFixed(2)}',
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.green,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          );
-                        },
                       ),
-          ),
-          const SizedBox(height: 24),
-          const AppFooter(),
-        ],
+                    )
+                  else
+                    StorefrontProductGrid(
+                      products: favoritos,
+                      maxDesktopColumns: 4,
+                    ),
+                ],
+              ),
+            ),
+            const StorefrontFooter(),
+          ],
+        ),
       ),
     );
   }

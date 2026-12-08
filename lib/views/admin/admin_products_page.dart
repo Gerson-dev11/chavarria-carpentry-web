@@ -3,7 +3,6 @@ import 'package:final_project/data/models/categoria.dart';
 import 'package:final_project/data/models/productos.dart';
 import 'package:final_project/viewmodels/auth/auth_viewmodel.dart';
 import 'package:final_project/viewmodels/productos/productos_viewmodel.dart';
-import 'package:final_project/views/home/widgets/custom_appbar_home.dart';
 import 'package:final_project/views/home/widgets/custom_showdialog.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -19,7 +18,7 @@ class AdminProductsPage extends StatefulWidget {
 
 class _AdminProductsPageState extends State<AdminProductsPage> {
   final TextEditingController _searchController = TextEditingController();
-  String _searchQuery = '';
+  final String _searchQuery = '';
 
   @override
   void dispose() {
@@ -122,31 +121,26 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
     final productVM = context.watch<ProductViewModel>();
 
     if (!authVM.isInitialized) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     if (!authVM.isAdmin) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Acceso denegado')),
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.lock_outline, size: 64, color: Colors.red),
-              const SizedBox(height: 12),
-              const Text(
-                'Solo los administradores pueden acceder a este módulo.',
-                style: TextStyle(fontSize: 16),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: () => context.go('/'),
-                child: const Text('Volver al inicio'),
-              ),
-            ],
-          ),
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.lock_outline, size: 64, color: Colors.red),
+            const SizedBox(height: 12),
+            const Text(
+              'Solo los administradores pueden acceder a este módulo.',
+              style: TextStyle(fontSize: 16),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () => context.go('/'),
+              child: const Text('Volver al inicio'),
+            ),
+          ],
         ),
       );
     }
@@ -155,19 +149,6 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
-      drawer: UniversalTopBar.buildDrawer(context),
-      endDrawer: UniversalTopBar.buildCartDrawer(context),
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(60),
-        child: UniversalTopBar(
-          useSliver: false,
-          appBarColor: const Color(0xFF333333),
-          allProducts: productVM.todosLosProductos,
-          searchController: _searchController,
-          onSearchChanged: (value) => setState(() => _searchQuery = value),
-          onSearchSubmitted: (value) => setState(() => _searchQuery = value),
-        ),
-      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openProductForm(),
         backgroundColor: Colors.orange[700],

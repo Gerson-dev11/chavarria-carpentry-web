@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'package:final_project/data/models/carrito.dart';
 import 'package:final_project/data/models/productos.dart';
 import 'package:final_project/repositories/auth_repository.dart';
 import 'package:final_project/repositories/cart_repository.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 enum AgregadoResultado {
   agregadoNuevo,
@@ -12,8 +14,14 @@ enum AgregadoResultado {
   error,
 }
 
+/// Gestor del carrito de cotización con persistencia local en navegador.
 class CartViewModel extends ChangeNotifier {
+  static const String _prefsKey = 'chavarria_cart_items';
+
+  // Se mantienen en constructor por compatibilidad de firmas existentes.
+  // ignore: unused_field
   final CartRepository _cartRepository;
+  // ignore: unused_field
   final AuthRepository _authRepository;
 
   CartViewModel(this._cartRepository, this._authRepository);
@@ -31,32 +39,84 @@ class CartViewModel extends ChangeNotifier {
   double get total => subtotal;
   int get cantidad => _items.fold(0, (acc, item) => acc + item.cantidad);
 
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(_items.map((e) => e.toMap()).toList());
+      await prefs.setString(_prefsKey, encoded);
+    } catch (e) {
+      debugPrint('Error guardando carrito local: $e');
+    }
+  }
+
   Future<void> loadItemsFromSupabase({bool force = false}) async {
     if (_isLoading) return;
     if (_cargadoInicial && !force) return;
-
-    final user = _authRepository.getCurrentUser();
-    if (user == null) {
-      _items.clear();
-      _cargadoInicial = true;
-      notifyListeners();
-      return;
-    }
 
     _isLoading = true;
     notifyListeners();
 
     try {
-      final fetched = await _cartRepository.fetchCartItems(user.id);
-      _items
-        ..clear()
-        ..addAll(fetched);
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      _items.clear();
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final entry in decoded) {
+            if (entry is Map<String, dynamic>) {
+              _items.add(CartItem.fromMap(entry));
+            } else if (entry is Map) {
+              _items.add(CartItem.fromMap(Map<String, dynamic>.from(entry)));
+            }
+          }
+        }
+      }
       _cargadoInicial = true;
     } catch (e) {
-      debugPrint('Error cargando carrito: $e');
+      debugPrint('Error cargando carrito local: $e');
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  /// Revalida precios y disponibilidad contra el catálogo vigente antes de cotizar.
+  Future<void> revalidateWithProducts(List<Producto> latestProducts) async {
+    if (latestProducts.isEmpty || _items.isEmpty) return;
+
+    final byId = {for (final p in latestProducts) p.idProducto: p};
+    bool changed = false;
+
+    for (int i = 0; i < _items.length; i++) {
+      final current = _items[i];
+      final fresh = byId[current.productoId];
+      if (fresh == null) continue;
+
+      final updatedStock = fresh.estaDisponible ? fresh.stock : 0;
+      final updatedQty = updatedStock > 0
+          ? current.cantidad.clamp(1, updatedStock)
+          : current.cantidad;
+      final updatedPrice = fresh.precioFinal;
+
+      if (updatedStock != current.stock ||
+          updatedQty != current.cantidad ||
+          updatedPrice != current.precio ||
+          fresh.nombre != current.nombre) {
+        _items[i] = current.copyWith(
+          nombre: fresh.nombre,
+          precio: updatedPrice,
+          stock: updatedStock,
+          cantidad: updatedQty,
+          imagenUrl: fresh.urlImagen ?? current.imagenUrl,
+        );
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      notifyListeners();
+      await _persist();
     }
   }
 
@@ -64,9 +124,6 @@ class CartViewModel extends ChangeNotifier {
     required Producto producto,
     int cantidad = 1,
   }) async {
-    final user = _authRepository.getCurrentUser();
-    if (user == null) return AgregadoResultado.noAutenticado;
-
     final index = _items.indexWhere((i) => i.productoId == producto.idProducto);
     if (index != -1) {
       return AgregadoResultado.yaExiste;
@@ -76,9 +133,8 @@ class CartViewModel extends ChangeNotifier {
       return AgregadoResultado.sinStock;
     }
 
-    final tempId = -DateTime.now().millisecondsSinceEpoch;
     final nuevoItem = CartItem(
-      id: tempId,
+      id: DateTime.now().microsecondsSinceEpoch,
       productoId: producto.idProducto,
       nombre: producto.nombre,
       cantidad: cantidad,
@@ -89,116 +145,47 @@ class CartViewModel extends ChangeNotifier {
 
     _items.add(nuevoItem);
     notifyListeners();
-
-    try {
-      final realId = await _cartRepository.addCartItem(
-        userId: user.id,
-        productoId: producto.idProducto,
-        cantidad: cantidad,
-      );
-
-      final idx = _items.indexWhere((i) => i.id == tempId);
-      if (idx != -1) {
-        _items[idx] = _items[idx].copyWith(id: realId);
-        notifyListeners();
-      }
-      return AgregadoResultado.agregadoNuevo;
-    } catch (e) {
-      _items.removeWhere((i) => i.id == tempId);
-      notifyListeners();
-      debugPrint('Error agregando al carrito: $e');
-      return AgregadoResultado.error;
-    }
+    await _persist();
+    return AgregadoResultado.agregadoNuevo;
   }
 
   Future<void> incrementarCantidadItem(int productoId) async {
-    final user = _authRepository.getCurrentUser();
-    if (user == null) return;
-
     final index = _items.indexWhere((i) => i.productoId == productoId);
     if (index == -1) return;
 
     final item = _items[index];
     if (item.cantidad + 1 > item.stock) return;
 
-    final nuevaCantidad = item.cantidad + 1;
-    _items[index] = item.copyWith(cantidad: nuevaCantidad);
+    _items[index] = item.copyWith(cantidad: item.cantidad + 1);
     notifyListeners();
-
-    try {
-      await _cartRepository.updateQuantity(
-        userId: user.id,
-        productoId: productoId,
-        cantidad: nuevaCantidad,
-      );
-    } catch (e) {
-      _items[index] = item;
-      notifyListeners();
-      debugPrint('Error incrementando cantidad: $e');
-    }
+    await _persist();
   }
 
   Future<void> decrementarCantidadItem(int productoId) async {
-    final user = _authRepository.getCurrentUser();
-    if (user == null) return;
-
     final index = _items.indexWhere((i) => i.productoId == productoId);
     if (index == -1) return;
 
     final item = _items[index];
     if (item.cantidad <= 1) return;
 
-    final nuevaCantidad = item.cantidad - 1;
-    _items[index] = item.copyWith(cantidad: nuevaCantidad);
+    _items[index] = item.copyWith(cantidad: item.cantidad - 1);
     notifyListeners();
-
-    try {
-      await _cartRepository.updateQuantity(
-        userId: user.id,
-        productoId: productoId,
-        cantidad: nuevaCantidad,
-      );
-    } catch (e) {
-      _items[index] = item;
-      notifyListeners();
-      debugPrint('Error decrementando cantidad: $e');
-    }
+    await _persist();
   }
 
   Future<void> eliminarItemDeCarrito(int itemId) async {
     final index = _items.indexWhere((item) => item.id == itemId);
     if (index == -1) return;
-    final backup = _items[index];
 
     _items.removeAt(index);
     notifyListeners();
-
-    try {
-      await _cartRepository.removeCartItem(itemId);
-    } catch (e) {
-      _items.insert(index, backup);
-      notifyListeners();
-      debugPrint('Error eliminando item del carrito: $e');
-    }
+    await _persist();
   }
 
   Future<void> limpiarCarritoRemoto() async {
-    final user = _authRepository.getCurrentUser();
-    if (user == null) return;
-
-    final backup = List<CartItem>.from(_items);
     _items.clear();
     notifyListeners();
-
-    try {
-      await _cartRepository.clearCart(user.id);
-    } catch (e) {
-      _items
-        ..clear()
-        ..addAll(backup);
-      notifyListeners();
-      rethrow;
-    }
+    await _persist();
   }
 
   void limpiarCarritoLocal() {

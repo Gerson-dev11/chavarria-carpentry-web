@@ -1,9 +1,17 @@
+import 'dart:convert';
 import 'package:final_project/repositories/auth_repository.dart';
 import 'package:final_project/repositories/favoritos_repository.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+/// Gestor de favoritos con persistencia local en navegador (sin autenticación).
 class FavoritosViewModel extends ChangeNotifier {
+  static const String _prefsKey = 'chavarria_favorite_ids';
+
+  // Se mantienen en constructor por compatibilidad de firmas existentes.
+  // ignore: unused_field
   final FavoritosRepository _favoritosRepository;
+  // ignore: unused_field
   final AuthRepository _authRepository;
 
   FavoritosViewModel(this._favoritosRepository, this._authRepository);
@@ -22,37 +30,42 @@ class FavoritosViewModel extends ChangeNotifier {
     if (_isLoading) return;
     if (_loaded && !force) return;
 
-    final user = _authRepository.getCurrentUser();
-    if (user == null) {
-      _favoriteIds.clear();
-      _loaded = true;
-      notifyListeners();
-      return;
-    }
-
     _isLoading = true;
     notifyListeners();
 
     try {
-      final ids = await _favoritosRepository.fetchFavoriteIds(user.id);
-      _favoriteIds
-        ..clear()
-        ..addAll(ids);
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      _favoriteIds.clear();
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is num) {
+              _favoriteIds.add(item.toInt());
+            }
+          }
+        }
+      }
       _loaded = true;
     } catch (e) {
-      debugPrint('Error al cargar favoritos: $e');
+      debugPrint('Error al cargar favoritos locales: $e');
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  Future<bool> toggleFavorite(int productoId) async {
-    final user = _authRepository.getCurrentUser();
-    if (user == null) {
-      throw StateError('Debes iniciar sesión para gestionar favoritos.');
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefsKey, jsonEncode(_favoriteIds.toList()));
+    } catch (e) {
+      debugPrint('Error guardando favoritos locales: $e');
     }
+  }
 
+  Future<bool> toggleFavorite(int productoId) async {
     final estabaEnFavoritos = _favoriteIds.contains(productoId);
     if (estabaEnFavoritos) {
       _favoriteIds.remove(productoId);
@@ -60,30 +73,8 @@ class FavoritosViewModel extends ChangeNotifier {
       _favoriteIds.add(productoId);
     }
     notifyListeners();
-
-    try {
-      if (estabaEnFavoritos) {
-        await _favoritosRepository.removeFavorite(
-          userId: user.id,
-          productoId: productoId,
-        );
-        return false;
-      } else {
-        await _favoritosRepository.addFavorite(
-          userId: user.id,
-          productoId: productoId,
-        );
-        return true;
-      }
-    } catch (e) {
-      if (estabaEnFavoritos) {
-        _favoriteIds.add(productoId);
-      } else {
-        _favoriteIds.remove(productoId);
-      }
-      notifyListeners();
-      rethrow;
-    }
+    await _persist();
+    return !estabaEnFavoritos;
   }
 
   void clear() {

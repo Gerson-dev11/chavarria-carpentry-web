@@ -23,6 +23,7 @@ dependencies:
   image_picker: ^1.2.2
   intl: ^0.20.2
   provider: ^6.1.5
+  shared_preferences: ^2.2.3
   supabase_flutter: ^2.9.0
   url_launcher: ^6.3.1
 
@@ -38,4 +39,16 @@ flutter:
 
   assets:
     - assets/images/
+
+  fonts:
+    - family: GeneralSans
+      fonts:
+        - asset: assets/fonts/GeneralSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/GeneralSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/GeneralSans-Semibold.ttf
+          weight: 600
+        - asset: assets/fonts/GeneralSans-Bold.ttf
+          weight: 700
 

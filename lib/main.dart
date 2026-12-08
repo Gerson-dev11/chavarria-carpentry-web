@@ -1,3 +1,5 @@
+import 'package:final_project/core/routing/cart_panel_controller.dart';
+import 'package:final_project/core/theme/app_theme.dart';
 import 'package:final_project/data/services/auth_service.dart';
 import 'package:final_project/data/services/cart_service.dart';
 import 'package:final_project/data/services/favorites_service.dart';
@@ -47,6 +49,7 @@ class _MyAppProvidersState extends State<MyAppProviders> {
   late final CartViewModel _cartViewModel;
   late final FavoritosViewModel _favoritosViewModel;
   late final PedidosViewModel _pedidosViewModel;
+  late final CartPanelController _cartPanelController;
   late final GoRouter _router;
 
   String? _lastUserId;
@@ -78,6 +81,7 @@ class _MyAppProvidersState extends State<MyAppProviders> {
     _favoritosViewModel =
         FavoritosViewModel(_favoritosRepository, _authRepository);
     _pedidosViewModel = PedidosViewModel(_pedidosRepository, _authRepository);
+    _cartPanelController = CartPanelController();
 
     _router = createAppRouter(_authViewModel);
 
@@ -86,6 +90,11 @@ class _MyAppProvidersState extends State<MyAppProviders> {
     Future.microtask(() async {
       await _authViewModel.initialize();
       await _productViewModel.loadProducts();
+      await _cartViewModel.loadItemsFromSupabase(force: true);
+      await _cartViewModel.revalidateWithProducts(
+        _productViewModel.todosLosProductos,
+      );
+      await _favoritosViewModel.loadFavorites(force: true);
       _syncUserScopedStores(force: true);
     });
   }
@@ -101,12 +110,7 @@ class _MyAppProvidersState extends State<MyAppProviders> {
     final currentId = _authViewModel.currentUserId;
     _lastUserId = currentId;
     if (currentId == null) {
-      _cartViewModel.limpiarCarritoLocal();
-      _favoritosViewModel.clear();
       _pedidosViewModel.clear();
-    } else {
-      _cartViewModel.loadItemsFromSupabase(force: force);
-      _favoritosViewModel.loadFavorites(force: force);
     }
   }
 
@@ -118,6 +122,7 @@ class _MyAppProvidersState extends State<MyAppProviders> {
     _cartViewModel.dispose();
     _favoritosViewModel.dispose();
     _pedidosViewModel.dispose();
+    _cartPanelController.dispose();
     _router.dispose();
     super.dispose();
   }
@@ -131,6 +136,7 @@ class _MyAppProvidersState extends State<MyAppProviders> {
         ChangeNotifierProvider.value(value: _cartViewModel),
         ChangeNotifierProvider.value(value: _favoritosViewModel),
         ChangeNotifierProvider.value(value: _pedidosViewModel),
+        ChangeNotifierProvider.value(value: _cartPanelController),
       ],
       child: MyApp(router: _router),
     );
@@ -147,10 +153,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
       title: 'Carpintería Chavarría',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.orange),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.lightTheme,
       routerConfig: router,
     );
   }

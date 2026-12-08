@@ -19,6 +19,28 @@ class CartItem {
 
   double get total => cantidad * precio;
 
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'productoId': productoId,
+        'nombre': nombre,
+        'cantidad': cantidad,
+        'precio': precio,
+        'imagenUrl': imagenUrl,
+        'stock': stock,
+      };
+
+  factory CartItem.fromMap(Map<String, dynamic> map) {
+    return CartItem(
+      id: (map['id'] as num?)?.toInt() ?? 0,
+      productoId: (map['productoId'] as num?)?.toInt() ?? 0,
+      nombre: map['nombre']?.toString() ?? '',
+      cantidad: (map['cantidad'] as num?)?.toInt() ?? 1,
+      precio: (map['precio'] as num?)?.toDouble() ?? 0.0,
+      imagenUrl: map['imagenUrl']?.toString() ?? '',
+      stock: (map['stock'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   CartItem copyWith({
     int? id,
     int? productoId,

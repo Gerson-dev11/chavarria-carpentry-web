@@ -53,17 +53,21 @@ class PedidosViewModel extends ChangeNotifier {
 
   Future<Pedido> submitQuoteOrder({
     required List<CartItem> items,
+    String? nombreContacto,
     String? direccionEntrega,
     String? telefonoContacto,
     String? notas,
   }) async {
     final user = _authRepository.getCurrentUser();
-    if (user == null) {
-      throw StateError('Debes iniciar sesión para solicitar una cotización.');
-    }
     if (items.isEmpty) {
       throw ArgumentError('El carrito está vacío.');
     }
+
+    final combinedNotes = [
+      if (nombreContacto != null && nombreContacto.trim().isNotEmpty)
+        'Cliente: ${nombreContacto.trim()}',
+      if (notas != null && notas.trim().isNotEmpty) notas.trim(),
+    ].join(' | ');
 
     _isSubmitting = true;
     _errorMessage = null;
@@ -71,11 +75,11 @@ class PedidosViewModel extends ChangeNotifier {
 
     try {
       final pedido = await _pedidosRepository.createQuoteOrder(
-        userId: user.id,
+        userId: user?.id ?? 'guest',
         items: items,
         direccionEntrega: direccionEntrega,
         telefonoContacto: telefonoContacto,
-        notas: notas,
+        notas: combinedNotes.isEmpty ? null : combinedNotes,
       );
       _ultimoPedido = pedido;
       _pedidos = [pedido, ..._pedidos];

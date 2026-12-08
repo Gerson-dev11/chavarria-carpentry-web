@@ -1,15 +1,20 @@
+import 'package:final_project/core/theme/app_colors.dart';
+import 'package:final_project/core/theme/app_tokens.dart';
+import 'package:final_project/core/theme/app_typography.dart';
+import 'package:final_project/core/widgets/app_container.dart';
+import 'package:final_project/core/widgets/storefront_action_button.dart';
+import 'package:final_project/core/widgets/storefront_footer.dart';
 import 'package:final_project/data/models/pedido.dart';
-import 'package:final_project/viewmodels/auth/auth_viewmodel.dart';
 import 'package:final_project/viewmodels/productos/carrito_viewmodel.dart';
+import 'package:final_project/viewmodels/productos/productos_viewmodel.dart';
 import 'package:final_project/viewmodels/servicios/viewmodel_pedidos.dart';
-import 'package:final_project/views/home/widgets/custom_showdialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+/// Formulario editorial de solicitud de cotización sin autenticación.
 class RealizarCompraPage extends StatefulWidget {
   const RealizarCompraPage({super.key});
 
@@ -19,28 +24,19 @@ class RealizarCompraPage extends StatefulWidget {
 
 class _RealizarCompraPageState extends State<RealizarCompraPage> {
   final _formKey = GlobalKey<FormState>();
-  final _direccionController = TextEditingController();
+  final _nombreController = TextEditingController();
   final _telefonoController = TextEditingController();
+  final _direccionController = TextEditingController();
   final _notasController = TextEditingController();
 
   Pedido? _pedidoConfirmado;
-  bool _prefilled = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_prefilled) {
-      _prefilled = true;
-      final profile = context.read<AuthViewModel>().profile;
-      _direccionController.text = profile?.direccion ?? '';
-      _telefonoController.text = profile?.telefono ?? '';
-    }
-  }
+  String? _submitError;
 
   @override
   void dispose() {
-    _direccionController.dispose();
+    _nombreController.dispose();
     _telefonoController.dispose();
+    _direccionController.dispose();
     _notasController.dispose();
     super.dispose();
   }
@@ -50,37 +46,32 @@ class _RealizarCompraPageState extends State<RealizarCompraPage> {
 
     final cartVM = context.read<CartViewModel>();
     final pedidosVM = context.read<PedidosViewModel>();
+    final productVM = context.read<ProductViewModel>();
+
+    await cartVM.revalidateWithProducts(productVM.todosLosProductos);
+    if (!mounted) return;
 
     if (cartVM.items.isEmpty) {
-      showFeedbackDialog(
-        context: context,
-        title: 'Carrito vacío',
-        message: 'Agrega productos antes de confirmar una solicitud.',
-        isSuccess: false,
-      );
+      setState(() => _submitError = 'Agrega piezas antes de enviar la cotización.');
       return;
     }
+
+    setState(() => _submitError = null);
 
     try {
       final pedido = await pedidosVM.submitQuoteOrder(
         items: cartVM.items,
+        nombreContacto: _nombreController.text.trim(),
         direccionEntrega: _direccionController.text.trim(),
         telefonoContacto: _telefonoController.text.trim(),
         notas: _notasController.text.trim(),
       );
-
       await cartVM.limpiarCarritoRemoto();
-
       if (!mounted) return;
       setState(() => _pedidoConfirmado = pedido);
     } catch (e) {
       if (!mounted) return;
-      showFeedbackDialog(
-        context: context,
-        title: 'Error',
-        message: e.toString().replaceFirst('Exception: ', ''),
-        isSuccess: false,
-      );
+      setState(() => _submitError = 'No pudimos registrar la solicitud: $e');
     }
   }
 
@@ -88,354 +79,279 @@ class _RealizarCompraPageState extends State<RealizarCompraPage> {
   Widget build(BuildContext context) {
     final cartVM = context.watch<CartViewModel>();
     final pedidosVM = context.watch<PedidosViewModel>();
-    final authVM = context.watch<AuthViewModel>();
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = AppBreakpoints.isDesktop(width);
+    final isMobile = AppBreakpoints.isMobile(width);
 
-    return Scaffold(
-      backgroundColor: Colors.grey[50],
-      appBar: AppBar(
-        backgroundColor: Colors.orange[700],
-        foregroundColor: Colors.white,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
-          onPressed: () {
-            if (_pedidoConfirmado != null) {
-              context.go('/');
-            } else {
-              context.go('/carrito');
-            }
-          },
-        ),
-        title: Text(
-          _pedidoConfirmado != null
-              ? 'Comprobante de Solicitud'
-              : 'Confirmar Solicitud de Cotización',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: _pedidoConfirmado != null
-                ? _buildComprobante(_pedidoConfirmado!, pedidosVM, authVM)
-                : _buildFormularioConfirmacion(cartVM, pedidosVM),
-          ),
+    return ColoredBox(
+      color: AppColors.background,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppMaxWidthContainer(
+              padding: EdgeInsets.fromLTRB(
+                AppBreakpoints.horizontalPadding(width),
+                isMobile ? AppSpacing.lg : AppSpacing.xxl,
+                AppBreakpoints.horizontalPadding(width),
+                isMobile ? AppSpacing.xxl : AppSpacing.xxxl,
+              ),
+              child: _pedidoConfirmado != null
+                  ? _buildComprobante(_pedidoConfirmado!, pedidosVM)
+                  : _buildFormulario(cartVM, pedidosVM, isDesktop, isMobile),
+            ),
+            const StorefrontFooter(),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildFormularioConfirmacion(
+  Widget _buildFormulario(
     CartViewModel cartVM,
     PedidosViewModel pedidosVM,
+    bool isDesktop,
+    bool isMobile,
   ) {
     if (cartVM.items.isEmpty) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.shopping_bag_outlined,
-                  size: 56, color: Colors.orange),
-              const SizedBox(height: 12),
-              const Text(
-                'Tu carrito está vacío.',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: () => context.go('/catalogo'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Ir al catálogo'),
-              ),
-            ],
-          ),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxxl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Tu lista de cotización está vacía.',
+              style: AppTypography.editorial(fontSize: 32, fontWeight: FontWeight.w400),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Agrega muebles desde el catálogo para solicitar una cotización personalizada.',
+              style: AppTypography.ui(fontSize: 15, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            StorefrontActionButton(
+              label: 'Explorar catálogo',
+              showArrow: true,
+              onPressed: () => context.go('/catalogo'),
+            ),
+          ],
         ),
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Card(
-          elevation: 3,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Detalle de productos',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const Divider(),
-                ...cartVM.items.map(
-                  (item) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${item.cantidad}x ${item.nombre}',
-                            style: const TextStyle(fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                        Text(
-                          '\$${item.total.toStringAsFixed(2)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const Divider(),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Total estimado',
-                      style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      '\$${cartVM.total.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.deepOrange,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+    final formColumn = Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Solicitar cotización',
+            style: AppTypography.editorial(
+              fontSize: isDesktop ? 44 : (isMobile ? 32 : 38),
+              fontWeight: FontWeight.w400,
+              height: 1.08,
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Card(
-          elevation: 3,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Déjanos tus datos de contacto. No necesitas crear una cuenta; nuestro taller te responderá con disponibilidad y tiempos de entrega.',
+            style: AppTypography.ui(
+              fontSize: 14.5,
+              color: AppColors.textSecondary,
+              height: 1.6,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          TextFormField(
+            controller: _nombreController,
+            decoration: const InputDecoration(labelText: 'Nombre completo *'),
+            validator: (v) =>
+                (v == null || v.trim().length < 2) ? 'Ingresa tu nombre' : null,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextFormField(
+            controller: _telefonoController,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Teléfono o WhatsApp *'),
+            validator: (v) => (v == null || v.trim().length < 7)
+                ? 'Ingresa un teléfono válido'
+                : null,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextFormField(
+            controller: _direccionController,
+            decoration: const InputDecoration(labelText: 'Dirección o ciudad de entrega *'),
+            validator: (v) => (v == null || v.trim().length < 4)
+                ? 'Indica dónde se entregará el pedido'
+                : null,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextFormField(
+            controller: _notasController,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Notas o medidas especiales (opcional)',
+            ),
+          ),
+          if (_submitError != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              _submitError!,
+              style: AppTypography.ui(fontSize: 13.5, color: AppColors.error),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.xl),
+          StorefrontActionButton(
+            label: 'Enviar solicitud de cotización',
+            isLoading: pedidosVM.isSubmitting,
+            showArrow: true,
+            expand: isMobile,
+            onPressed: pedidosVM.isSubmitting ? null : _confirmarSolicitud,
+          ),
+        ],
+      ),
+    );
+
+    final summaryColumn = Container(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Piezas incluidas',
+            style: AppTypography.editorial(fontSize: 26, fontWeight: FontWeight.w400),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final item in cartVM.items) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Datos de contacto y entrega',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _direccionController,
-                    decoration: const InputDecoration(
-                      labelText: 'Dirección de entrega',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.location_on_outlined),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Ingresa una dirección de entrega'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _telefonoController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Teléfono de contacto',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.phone_outlined),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Ingresa un teléfono de contacto'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _notasController,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Notas o especificaciones (opcional)',
-                      hintText:
-                          'Ej: Acabado en nogal, horario preferido de entrega...',
-                      border: OutlineInputBorder(),
+                  Expanded(
+                    child: Text(
+                      '${item.cantidad} × ${item.nombre}',
+                      style: AppTypography.ui(fontSize: 14),
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed:
-                          pedidosVM.isSubmitting ? null : _confirmarSolicitud,
-                      icon: pedidosVM.isSubmitting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.check_circle_outline),
-                      label: Text(
-                        pedidosVM.isSubmitting
-                            ? 'Registrando solicitud...'
-                            : 'Confirmar solicitud de pedido',
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.orange[700],
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    '\$${item.total.toStringAsFixed(2)}',
+                    style: AppTypography.ui(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
+          ],
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Divider(height: 1, color: AppColors.border),
           ),
-        ),
-      ],
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Total estimado',
+                style: AppTypography.ui(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              Text(
+                '\$${cartVM.total.toStringAsFixed(2)}',
+                style: AppTypography.editorial(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.primary,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
+
+    return isDesktop
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 7, child: formColumn),
+              const SizedBox(width: 56),
+              Expanded(flex: 5, child: summaryColumn),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              formColumn,
+              const SizedBox(height: AppSpacing.xl),
+              summaryColumn,
+            ],
+          );
   }
 
-  Widget _buildComprobante(
-    Pedido pedido,
-    PedidosViewModel pedidosVM,
-    AuthViewModel authVM,
-  ) {
+  Widget _buildComprobante(Pedido pedido, PedidosViewModel pedidosVM) {
+    final clienteNombre = _nombreController.text.trim().isNotEmpty
+        ? _nombreController.text.trim()
+        : 'Visitante';
     final resumen = pedidosVM.buildWhatsAppSummary(
       pedido,
-      clienteNombre: authVM.displayName,
+      clienteNombre: clienteNombre,
     );
 
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Center(
-              child: Icon(Icons.check_circle, color: Colors.green, size: 72),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 680),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Solicitud #${pedido.idPedido} registrada',
+            style: AppTypography.editorial(fontSize: 40, fontWeight: FontWeight.w400),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Gracias, $clienteNombre. Hemos registrado tu solicitud de cotización por \$${pedido.total.toStringAsFixed(2)}. Puedes enviarnos el resumen directamente por WhatsApp para agilizar la atención.',
+            style: AppTypography.ui(
+              fontSize: 15,
+              color: AppColors.textSecondary,
+              height: 1.65,
             ),
-            const SizedBox(height: 12),
-            Center(
-              child: Text(
-                'Solicitud #${pedido.idPedido} registrada',
-                style:
-                    const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.md,
+            children: [
+              StorefrontActionButton(
+                label: 'Enviar resumen por WhatsApp',
+                showArrow: true,
+                onPressed: () async {
+                  final uri = Uri.parse(
+                    'https://wa.me/50322304976?text=${Uri.encodeComponent(resumen)}',
+                  );
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                },
               ),
-            ),
-            const SizedBox(height: 6),
-            Center(
-              child: Chip(
-                label: Text(pedido.estado),
-                backgroundColor: Colors.orange.shade100,
+              StorefrontActionButton(
+                label: 'Copiar resumen',
+                variant: StorefrontButtonVariant.outline,
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: resumen));
+                },
               ),
-            ),
-            const Divider(height: 32),
-            ...pedido.items.map(
-              (item) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${item.cantidad}x ${item.nombreProducto} (\$${item.precioUnitario.toStringAsFixed(2)})',
-                      ),
-                    ),
-                    Text(
-                      '\$${item.subtotal.toStringAsFixed(2)}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
+              StorefrontActionButton(
+                label: 'Volver al catálogo',
+                variant: StorefrontButtonVariant.link,
+                showArrow: true,
+                onPressed: () => context.go('/catalogo'),
               ),
-            ),
-            const Divider(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Total estimado',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                Text(
-                  '\$${pedido.total.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.green,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: resumen));
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content:
-                            Text('Desglose copiado al portapapeles para WhatsApp.'),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Copiar desglose para WhatsApp'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange[700],
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    final uri = Uri.parse(
-                      'https://wa.me/50322304976?text=${Uri.encodeComponent(resumen)}',
-                    );
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  },
-                  icon: const Icon(FontAwesomeIcons.whatsapp),
-                  label: const Text('Enviar por WhatsApp'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => context.go('/pedidos'),
-                  icon: const Icon(Icons.receipt_long),
-                  label: const Text('Ver mis pedidos'),
-                ),
-                TextButton.icon(
-                  onPressed: () => context.go('/'),
-                  icon: const Icon(Icons.home),
-                  label: const Text('Volver al inicio'),
-                ),
-              ],
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }

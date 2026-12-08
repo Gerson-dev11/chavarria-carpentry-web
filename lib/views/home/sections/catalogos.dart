@@ -1,23 +1,34 @@
-import 'package:final_project/data/models/productos.dart';
-import 'package:final_project/viewmodels/auth/auth_viewmodel.dart';
-import 'package:final_project/viewmodels/productos/carrito_viewmodel.dart';
+import 'package:final_project/core/theme/app_colors.dart';
+import 'package:final_project/core/theme/app_tokens.dart';
+import 'package:final_project/core/theme/app_typography.dart';
+import 'package:final_project/core/widgets/app_container.dart';
+import 'package:final_project/core/widgets/app_skeleton.dart';
+import 'package:final_project/core/widgets/storefront_action_button.dart';
+import 'package:final_project/core/widgets/storefront_dropdown.dart';
+import 'package:final_project/core/widgets/storefront_footer.dart';
+import 'package:final_project/core/widgets/storefront_icon_button.dart';
+import 'package:final_project/core/widgets/storefront_nav_link.dart';
+import 'package:final_project/core/widgets/storefront_product_tile.dart';
 import 'package:final_project/viewmodels/productos/productos_viewmodel.dart';
-import 'package:final_project/viewmodels/servicios/favoritos.dart';
-import 'package:final_project/views/home/widgets/custom_appbar_home.dart';
-import 'package:final_project/views/home/widgets/custom_footer.dart';
-import 'package:final_project/views/home/widgets/custom_showdialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+/// Catálogo editorial con filtros web personalizados, sincronización de URL
+/// y cuadrícula fluida sin contenedores ni sombras innecesarias.
 class Productos extends StatefulWidget {
   final String? initialQuery;
   final String? initialCategory;
+  final String? initialSort;
+  final bool initialOnlyOffers;
 
   const Productos({
     super.key,
     this.initialQuery,
     this.initialCategory,
+    this.initialSort,
+    this.initialOnlyOffers = false,
   });
 
   @override
@@ -25,57 +36,103 @@ class Productos extends StatefulWidget {
 }
 
 class _ProductosState extends State<Productos> {
-  final TextEditingController _searchController = TextEditingController();
-  final GlobalKey _searchKey = GlobalKey();
-
   String _searchQuery = '';
   String? _categoriaSeleccionada;
   String? _ordenPrecio;
   bool _soloOfertas = false;
+  bool _mobileFiltersOpen = false;
 
   @override
   void initState() {
     super.initState();
-    _searchQuery = widget.initialQuery?.trim() ?? '';
-    _searchController.text = _searchQuery;
-    _categoriaSeleccionada = widget.initialCategory;
+    _syncFromWidget();
   }
 
   @override
   void didUpdateWidget(covariant Productos oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialQuery != oldWidget.initialQuery ||
-        widget.initialCategory != oldWidget.initialCategory) {
-      setState(() {
-        _searchQuery = widget.initialQuery?.trim() ?? '';
-        _searchController.text = _searchQuery;
-        _categoriaSeleccionada = widget.initialCategory;
-      });
+        widget.initialCategory != oldWidget.initialCategory ||
+        widget.initialSort != oldWidget.initialSort ||
+        widget.initialOnlyOffers != oldWidget.initialOnlyOffers) {
+      setState(_syncFromWidget);
     }
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
+  void _syncFromWidget() {
+    _searchQuery = widget.initialQuery?.trim() ?? '';
+    _categoriaSeleccionada =
+        (widget.initialCategory == null || widget.initialCategory!.isEmpty)
+            ? null
+            : widget.initialCategory;
+    _ordenPrecio = (widget.initialSort == 'asc' || widget.initialSort == 'desc')
+        ? widget.initialSort
+        : null;
+    _soloOfertas = widget.initialOnlyOffers;
   }
+
+  void _updateUrl({
+    String? query,
+    String? categoria,
+    bool clearCategory = false,
+    String? orden,
+    bool clearSort = false,
+    bool? soloOfertas,
+  }) {
+    final nextQuery = query ?? _searchQuery;
+    final nextCat = clearCategory ? null : (categoria ?? _categoriaSeleccionada);
+    final nextSort = clearSort ? null : (orden ?? _ordenPrecio);
+    final nextOffers = soloOfertas ?? _soloOfertas;
+
+    setState(() {
+      _searchQuery = nextQuery;
+      _categoriaSeleccionada = nextCat;
+      _ordenPrecio = nextSort;
+      _soloOfertas = nextOffers;
+    });
+
+    final params = <String, String>{};
+    if (nextQuery.trim().isNotEmpty) params['q'] = nextQuery.trim();
+    if (nextCat != null && nextCat.isNotEmpty) params['categoria'] = nextCat;
+    if (nextSort != null && nextSort.isNotEmpty) params['orden'] = nextSort;
+    if (nextOffers) params['ofertas'] = 'true';
+
+    final uri = Uri(
+      path: '/catalogo',
+      queryParameters: params.isEmpty ? null : params,
+    );
+    context.go(uri.toString());
+  }
+
+  void _clearAllFilters() {
+    _updateUrl(
+      query: '',
+      clearCategory: true,
+      clearSort: true,
+      soloOfertas: false,
+    );
+  }
+
+  bool get _hasActiveFilters =>
+      _searchQuery.isNotEmpty ||
+      _categoriaSeleccionada != null ||
+      _ordenPrecio != null ||
+      _soloOfertas;
+
+  String get _sortLabel => switch (_ordenPrecio) {
+        'asc' => 'Precio: menor a mayor',
+        'desc' => 'Precio: mayor a menor',
+        _ => 'Ordenar: destacados',
+      };
 
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<ProductViewModel>();
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isMobile = screenWidth < 700;
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = AppBreakpoints.isDesktop(width);
+    final isMobile = AppBreakpoints.isMobile(width);
 
-    final categoriasDisponibles = <String>[
-      'Todos',
-      ...vm.obtenerCategorias(),
-    ];
-
-    if (_categoriaSeleccionada != null &&
-        !categoriasDisponibles.contains(_categoriaSeleccionada)) {
-      categoriasDisponibles.add(_categoriaSeleccionada!);
-    }
-
+    final categorias = vm.obtenerCategorias();
     final productos = vm.filtrarEnMemoria(
       query: _searchQuery,
       categoria: _categoriaSeleccionada,
@@ -83,417 +140,846 @@ class _ProductosState extends State<Productos> {
       soloOfertas: _soloOfertas,
     );
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F5),
-      drawer: UniversalTopBar.buildDrawer(context),
-      endDrawer: UniversalTopBar.buildCartDrawer(context),
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(60),
-        child: UniversalTopBar(
-          useSliver: false,
-          appBarColor: const Color(0xFF333333),
-          allProducts: vm.todosLosProductos,
-          searchController: _searchController,
-          searchResults: productos,
-          searchKey: _searchKey,
-          onSearchChanged: (text) => setState(() => _searchQuery = text),
-          onSearchSubmitted: (text) => setState(() => _searchQuery = text),
-        ),
-      ),
-      body: CustomScrollView(
-        slivers: [
-          const SliverToBoxAdapter(child: SizedBox(height: 16)),
-          SliverToBoxAdapter(child: _buildFiltros(categoriasDisponibles)),
-          const SliverToBoxAdapter(child: SizedBox(height: 16)),
-          if (vm.isLoading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (productos.isEmpty)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: Text('No hay productos disponibles.')),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverGrid(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) =>
-                      CatalogProductCard(producto: productos[index]),
-                  childCount: productos.length,
-                ),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: isMobile ? 2 : 4,
-                  crossAxisSpacing: 20,
-                  mainAxisSpacing: 20,
-                  childAspectRatio: isMobile ? 0.65 : 0.78,
-                ),
-              ),
-            ),
-          const SliverToBoxAdapter(child: SizedBox(height: 32)),
-          const SliverToBoxAdapter(child: AppFooter()),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFiltros(List<String> categorias) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: Colors.white,
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 8,
-        alignment: WrapAlignment.start,
-        crossAxisAlignment: WrapCrossAlignment.center,
+    return ColoredBox(
+      color: AppColors.background,
+      child: Stack(
         children: [
-          TextButton.icon(
-            onPressed: () => context.go('/'),
-            icon: const Icon(Icons.home, size: 20),
-            label: const Text('Volver a inicio'),
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.orange.shade700,
-              textStyle: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          DropdownButton<String>(
-            value: _categoriaSeleccionada ?? 'Todos',
-            onChanged: (value) {
-              setState(() {
-                _categoriaSeleccionada =
-                    (value == null || value == 'Todos') ? null : value;
-              });
-            },
-            items: categorias
-                .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                .toList(),
-          ),
-          DropdownButton<String>(
-            hint: const Text('Ordenar por'),
-            value: _ordenPrecio,
-            onChanged: (value) => setState(() => _ordenPrecio = value),
-            items: const [
-              DropdownMenuItem(
-                value: 'asc',
-                child: Text('Precio: Menor a mayor'),
-              ),
-              DropdownMenuItem(
-                value: 'desc',
-                child: Text('Precio: Mayor a menor'),
-              ),
-            ],
-          ),
-          FilterChip(
-            label: const Text('Solo ofertas'),
-            selected: _soloOfertas,
-            selectedColor: Colors.orange.shade100,
-            onSelected: (selected) => setState(() => _soloOfertas = selected),
-          ),
-          if (_searchQuery.isNotEmpty ||
-              _categoriaSeleccionada != null ||
-              _ordenPrecio != null ||
-              _soloOfertas)
-            TextButton.icon(
-              onPressed: () {
-                _searchController.clear();
-                setState(() {
-                  _searchQuery = '';
-                  _categoriaSeleccionada = null;
-                  _ordenPrecio = null;
-                  _soloOfertas = false;
-                });
-              },
-              icon: const Icon(Icons.clear, size: 18),
-              label: const Text('Limpiar filtros'),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class CatalogProductCard extends StatefulWidget {
-  final Producto producto;
-
-  const CatalogProductCard({super.key, required this.producto});
-
-  @override
-  State<CatalogProductCard> createState() => _CatalogProductCardState();
-}
-
-class _CatalogProductCardState extends State<CatalogProductCard> {
-  bool _isAdding = false;
-
-  Future<void> _onToggleFavorite() async {
-    final authVM = context.read<AuthViewModel>();
-    if (!authVM.isAuthenticated) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Debes iniciar sesión para gestionar favoritos.'),
-        ),
-      );
-      return;
-    }
-
-    try {
-      await context
-          .read<FavoritosViewModel>()
-          .toggleFavorite(widget.producto.idProducto);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error al actualizar favoritos.')),
-      );
-    }
-  }
-
-  Future<void> _onAddToCart() async {
-    final authVM = context.read<AuthViewModel>();
-    if (!authVM.isAuthenticated) {
-      showFeedbackDialog(
-        context: context,
-        title: 'Sesión requerida',
-        message: 'Por favor, inicia sesión para agregar productos al carrito.',
-        isSuccess: false,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cerrar'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              context.go('/login');
-            },
-            child: const Text('Iniciar sesión'),
-          ),
-        ],
-      );
-      return;
-    }
-
-    setState(() => _isAdding = true);
-    final resultado = await context
-        .read<CartViewModel>()
-        .agregarProductoDirectoOptimizado(producto: widget.producto);
-    if (!mounted) return;
-    setState(() => _isAdding = false);
-
-    String mensaje;
-    bool isSuccess = false;
-
-    switch (resultado) {
-      case AgregadoResultado.agregadoNuevo:
-        mensaje = 'Producto agregado correctamente al carrito.';
-        isSuccess = true;
-        break;
-      case AgregadoResultado.yaExiste:
-        mensaje = 'Este producto ya está en el carrito.';
-        break;
-      case AgregadoResultado.sinStock:
-        mensaje = 'No hay suficiente stock disponible.';
-        break;
-      default:
-        mensaje = 'Ocurrió un error inesperado.';
-    }
-
-    showFeedbackDialog(
-      context: context,
-      title: isSuccess ? 'Agregado' : 'Aviso',
-      message: mensaje,
-      isSuccess: isSuccess,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final producto = widget.producto;
-    final tieneDescuento = producto.porcentajeDescuento > 0;
-    final precioOriginal = producto.precio ?? 0.0;
-    final precioConDescuento = producto.precioFinal;
-    final isAgotado = !producto.estaDisponible;
-    final isFavorite = context.select<FavoritosViewModel, bool>(
-      (vm) => vm.isFavorite(producto.idProducto),
-    );
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black12,
-            blurRadius: 6,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 8, right: 8, top: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (tieneDescuento)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.orange,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '-${producto.porcentajeDescuento}% OFF',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                  )
-                else
-                  const SizedBox.shrink(),
-                IconButton(
-                  icon: Icon(
-                    isFavorite ? Icons.favorite : Icons.favorite_border,
-                    color: isFavorite ? Colors.red : Colors.grey,
+                AppMaxWidthContainer(
+                  padding: EdgeInsets.fromLTRB(
+                    AppBreakpoints.horizontalPadding(width),
+                    isMobile ? AppSpacing.lg : AppSpacing.xxl,
+                    AppBreakpoints.horizontalPadding(width),
+                    AppSpacing.lg,
                   ),
-                  onPressed: _onToggleFavorite,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _BreadcrumbBar(
+                        category: _categoriaSeleccionada,
+                        onHome: () => context.go('/'),
+                        onCatalog: () => _updateUrl(clearCategory: true),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.end,
+                        spacing: AppSpacing.lg,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          Text(
+                            _categoriaSeleccionada ?? 'Catálogo',
+                            style: AppTypography.editorial(
+                              fontSize: isDesktop ? 48 : (isMobile ? 34 : 40),
+                              fontWeight: FontWeight.w400,
+                              height: 1.08,
+                            ),
+                          ),
+                          Text(
+                            vm.isLoading
+                                ? 'Cargando piezas...'
+                                : '${productos.length} ${productos.length == 1 ? 'pieza encontrada' : 'piezas encontradas'}',
+                            style: AppTypography.ui(
+                              fontSize: 13.5,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
+                // Barra de filtros
+                Container(
+                  decoration: const BoxDecoration(
+                    border: Border.symmetric(
+                      horizontal: BorderSide(color: AppColors.border),
+                    ),
+                  ),
+                  child: AppMaxWidthContainer(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: AppBreakpoints.horizontalPadding(width),
+                      vertical: AppSpacing.sm + 2,
+                    ),
+                    child: isDesktop
+                        ? _buildDesktopFilterBar(categorias)
+                        : _buildCompactFilterBar(),
+                  ),
+                ),
+                if (_hasActiveFilters)
+                  AppMaxWidthContainer(
+                    padding: EdgeInsets.fromLTRB(
+                      AppBreakpoints.horizontalPadding(width),
+                      AppSpacing.md,
+                      AppBreakpoints.horizontalPadding(width),
+                      0,
+                    ),
+                    child: _ActiveFiltersStrip(
+                      query: _searchQuery,
+                      categoria: _categoriaSeleccionada,
+                      ordenLabel: _ordenPrecio != null ? _sortLabel : null,
+                      soloOfertas: _soloOfertas,
+                      onRemoveQuery: () => _updateUrl(query: ''),
+                      onRemoveCategory: () => _updateUrl(clearCategory: true),
+                      onRemoveSort: () => _updateUrl(clearSort: true),
+                      onRemoveOffers: () => _updateUrl(soloOfertas: false),
+                      onClearAll: _clearAllFilters,
+                    ),
+                  ),
+                // Contenido principal
+                AppMaxWidthContainer(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: AppBreakpoints.horizontalPadding(width),
+                    vertical: isMobile ? AppSpacing.lg : AppSpacing.xl,
+                  ),
+                  child: _buildBody(vm, productos),
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+                const StorefrontFooter(),
               ],
             ),
           ),
-          Expanded(
-            flex: 4,
-            child: GestureDetector(
-              onTap: () => context.push(
-                '/producto/${producto.idProducto}',
-                extra: producto,
+          if (_mobileFiltersOpen && !isDesktop) ...[
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => setState(() => _mobileFiltersOpen = false),
+                child: const ColoredBox(color: AppColors.scrim),
               ),
-              child: Hero(
-                tag: 'producto_${producto.idProducto}',
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Image.network(
-                    producto.urlImagen ?? '',
-                    fit: BoxFit.contain,
-                    width: double.infinity,
-                    errorBuilder: (_, __, ___) =>
-                        const Icon(Icons.broken_image, size: 60),
-                  ),
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: (width * 0.85).clamp(280.0, 360.0),
+              child: _MobileFilterPanel(
+                categorias: categorias,
+                selectedCategory: _categoriaSeleccionada,
+                selectedSort: _ordenPrecio,
+                onlyOffers: _soloOfertas,
+                onClose: () => setState(() => _mobileFiltersOpen = false),
+                onSelectCategory: (c) => _updateUrl(
+                  categoria: c,
+                  clearCategory: c == null,
                 ),
+                onSelectSort: (s) => _updateUrl(
+                  orden: s,
+                  clearSort: s == null,
+                ),
+                onToggleOffers: (v) => _updateUrl(soloOfertas: v),
+                onClearAll: () {
+                  _clearAllFilters();
+                  setState(() => _mobileFiltersOpen = false);
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopFilterBar(List<String> categorias) {
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                StorefrontNavLink(
+                  label: 'Todas',
+                  active: _categoriaSeleccionada == null,
+                  onTap: () => _updateUrl(clearCategory: true),
+                ),
+                for (final cat in categorias) ...[
+                  const SizedBox(width: AppSpacing.lg),
+                  StorefrontNavLink(
+                    label: cat,
+                    active: _categoriaSeleccionada?.toLowerCase() ==
+                        cat.toLowerCase(),
+                    onTap: () => _updateUrl(categoria: cat),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.lg),
+        _EditorialFilterToggle(
+          label: 'Con descuento',
+          active: _soloOfertas,
+          onTap: () => _updateUrl(soloOfertas: !_soloOfertas),
+        ),
+        const SizedBox(width: AppSpacing.lg),
+        StorefrontDropdown(
+          width: 220,
+          items: [
+            StorefrontDropdownItem(
+              label: 'Destacados',
+              icon: Icons.auto_awesome_outlined,
+              onSelected: () => _updateUrl(clearSort: true),
+            ),
+            StorefrontDropdownItem(
+              label: 'Precio: menor a mayor',
+              icon: Icons.arrow_upward,
+              onSelected: () => _updateUrl(orden: 'asc'),
+            ),
+            StorefrontDropdownItem(
+              label: 'Precio: mayor a menor',
+              icon: Icons.arrow_downward,
+              onSelected: () => _updateUrl(orden: 'desc'),
+            ),
+          ],
+          anchorBuilder: (context, isOpen, toggle) => _SortTrigger(
+            label: _sortLabel,
+            isOpen: isOpen,
+            onTap: toggle,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompactFilterBar() {
+    return Row(
+      children: [
+        _EditorialFilterToggle(
+          label: 'Filtros',
+          icon: Icons.tune,
+          active: _hasActiveFilters,
+          onTap: () => setState(() => _mobileFiltersOpen = true),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: StorefrontDropdown(
+              width: 210,
+              items: [
+                StorefrontDropdownItem(
+                  label: 'Destacados',
+                  icon: Icons.auto_awesome_outlined,
+                  onSelected: () => _updateUrl(clearSort: true),
+                ),
+                StorefrontDropdownItem(
+                  label: 'Precio: menor a mayor',
+                  icon: Icons.arrow_upward,
+                  onSelected: () => _updateUrl(orden: 'asc'),
+                ),
+                StorefrontDropdownItem(
+                  label: 'Precio: mayor a menor',
+                  icon: Icons.arrow_downward,
+                  onSelected: () => _updateUrl(orden: 'desc'),
+                ),
+              ],
+              anchorBuilder: (context, isOpen, toggle) => _SortTrigger(
+                label: _sortLabel,
+                isOpen: isOpen,
+                onTap: toggle,
               ),
             ),
           ),
-          Expanded(
-            flex: 3,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (producto.nombreCategoria != null)
-                    Text(
-                      producto.nombreCategoria!,
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBody(ProductViewModel vm, List productos) {
+    if (vm.isLoading) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final cols = constraints.maxWidth >= 1000 ? 4 : 2;
+          const gap = AppSpacing.lg;
+          final w = (constraints.maxWidth - gap * (cols - 1)) / cols;
+          return Wrap(
+            spacing: gap,
+            runSpacing: AppSpacing.xl,
+            children: List.generate(
+              cols * 2,
+              (_) => SizedBox(
+                width: w,
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 4 / 3,
+                      child: AppSkeletonBox(
+                        height: double.infinity,
+                        borderRadius: 0,
+                      ),
                     ),
-                  const SizedBox(height: 2),
-                  Text(
-                    producto.nombre,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      color: isAgotado ? Colors.grey : Colors.black,
-                      decoration: isAgotado
-                          ? TextDecoration.lineThrough
-                          : TextDecoration.none,
+                    SizedBox(height: AppSpacing.sm),
+                    AppSkeletonBox(width: 80, height: 11, borderRadius: 2),
+                    SizedBox(height: 6),
+                    AppSkeletonBox(width: 150, height: 15, borderRadius: 2),
+                    SizedBox(height: 6),
+                    AppSkeletonBox(width: 70, height: 14, borderRadius: 2),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    if (vm.errorMessage != null && vm.todosLosProductos.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxxl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'No pudimos cargar el catálogo.',
+              style: AppTypography.editorial(fontSize: 28),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              vm.errorMessage!,
+              style: AppTypography.ui(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            StorefrontActionButton(
+              label: 'Reintentar',
+              onPressed: () => vm.loadProducts(force: true),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (productos.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxxl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'No encontramos piezas con estos filtros.',
+              style: AppTypography.editorial(fontSize: 30, fontWeight: FontWeight.w400),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Prueba ajustando la categoría o limpiando la búsqueda para explorar todo el catálogo.',
+              style: AppTypography.ui(
+                fontSize: 14.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            if (_hasActiveFilters) ...[
+              const SizedBox(height: AppSpacing.lg),
+              StorefrontActionButton(
+                label: 'Limpiar filtros',
+                variant: StorefrontButtonVariant.outline,
+                onPressed: _clearAllFilters,
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return StorefrontProductGrid(
+      products: List.from(productos),
+      maxDesktopColumns: 4,
+    );
+  }
+}
+
+class _BreadcrumbBar extends StatelessWidget {
+  final String? category;
+  final VoidCallback onHome;
+  final VoidCallback onCatalog;
+
+  const _BreadcrumbBar({
+    required this.category,
+    required this.onHome,
+    required this.onCatalog,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        _InlineBreadcrumbLink(label: 'Inicio', onTap: onHome),
+        Text('/', style: AppTypography.ui(fontSize: 12, color: AppColors.textMuted)),
+        if (category == null)
+          Text(
+            'Catálogo',
+            style: AppTypography.ui(fontSize: 12.5, color: AppColors.textPrimary),
+          )
+        else ...[
+          _InlineBreadcrumbLink(label: 'Catálogo', onTap: onCatalog),
+          Text('/', style: AppTypography.ui(fontSize: 12, color: AppColors.textMuted)),
+          Text(
+            category!,
+            style: AppTypography.ui(fontSize: 12.5, color: AppColors.textPrimary),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _InlineBreadcrumbLink extends StatefulWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _InlineBreadcrumbLink({required this.label, required this.onTap});
+
+  @override
+  State<_InlineBreadcrumbLink> createState() => _InlineBreadcrumbLinkState();
+}
+
+class _InlineBreadcrumbLinkState extends State<_InlineBreadcrumbLink> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Text(
+          widget.label,
+          style: AppTypography.ui(
+            fontSize: 12.5,
+            color: _hovered ? AppColors.primary : AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditorialFilterToggle extends StatefulWidget {
+  final String label;
+  final IconData? icon;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _EditorialFilterToggle({
+    required this.label,
+    this.icon,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  State<_EditorialFilterToggle> createState() => _EditorialFilterToggleState();
+}
+
+class _EditorialFilterToggleState extends State<_EditorialFilterToggle> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.active || _hovered
+        ? AppColors.primary
+        : AppColors.textSecondary;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: FocusableActionDetector(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(widget.icon, size: 17, color: color),
+                const SizedBox(width: 6),
+              ] else ...[
+                Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: widget.active ? AppColors.primary : Colors.transparent,
+                    border: Border.all(
+                      color: widget.active
+                          ? AppColors.primary
+                          : AppColors.borderStrong,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            '\$${precioConDescuento.toStringAsFixed(2)}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color:
-                                  isAgotado ? Colors.grey : Colors.green[700],
-                            ),
-                          ),
-                          if (tieneDescuento)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 6),
-                              child: Text(
-                                '\$${precioOriginal.toStringAsFixed(2)}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.grey,
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (producto.tieneEnvio)
-                        const Icon(
-                          Icons.local_shipping,
-                          size: 18,
-                          color: Colors.green,
-                        ),
-                    ],
+                  child: widget.active
+                      ? const Icon(
+                          Icons.check,
+                          size: 11,
+                          color: AppColors.onPrimary,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                widget.label,
+                style: AppTypography.ui(
+                  fontSize: 13.5,
+                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w400,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SortTrigger extends StatefulWidget {
+  final String label;
+  final bool isOpen;
+  final VoidCallback onTap;
+
+  const _SortTrigger({
+    required this.label,
+    required this.isOpen,
+    required this.onTap,
+  });
+
+  @override
+  State<_SortTrigger> createState() => _SortTriggerState();
+}
+
+class _SortTriggerState extends State<_SortTrigger> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = widget.isOpen || _hovered
+        ? AppColors.primary
+        : AppColors.textPrimary;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.ui(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: fg,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              widget.isOpen ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+              size: 18,
+              color: fg,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveFiltersStrip extends StatelessWidget {
+  final String query;
+  final String? categoria;
+  final String? ordenLabel;
+  final bool soloOfertas;
+  final VoidCallback onRemoveQuery;
+  final VoidCallback onRemoveCategory;
+  final VoidCallback onRemoveSort;
+  final VoidCallback onRemoveOffers;
+  final VoidCallback onClearAll;
+
+  const _ActiveFiltersStrip({
+    required this.query,
+    required this.categoria,
+    required this.ordenLabel,
+    required this.soloOfertas,
+    required this.onRemoveQuery,
+    required this.onRemoveCategory,
+    required this.onRemoveSort,
+    required this.onRemoveOffers,
+    required this.onClearAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (query.isNotEmpty)
+          _FilterTag(label: 'Búsqueda: "$query"', onRemove: onRemoveQuery),
+        if (categoria != null)
+          _FilterTag(label: categoria!, onRemove: onRemoveCategory),
+        if (soloOfertas)
+          _FilterTag(label: 'Con descuento', onRemove: onRemoveOffers),
+        if (ordenLabel != null)
+          _FilterTag(label: ordenLabel!, onRemove: onRemoveSort),
+        const SizedBox(width: AppSpacing.xs),
+        StorefrontActionButton(
+          label: 'Limpiar todo',
+          variant: StorefrontButtonVariant.link,
+          onPressed: onClearAll,
+        ),
+      ],
+    );
+  }
+}
+
+class _FilterTag extends StatelessWidget {
+  final String label;
+  final VoidCallback onRemove;
+
+  const _FilterTag({required this.label, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      color: AppColors.surfaceSecondary,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: AppTypography.ui(fontSize: 12.5, color: AppColors.textPrimary),
+          ),
+          const SizedBox(width: 6),
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: const Icon(
+                Icons.close,
+                size: 14,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileFilterPanel extends StatelessWidget {
+  final List<String> categorias;
+  final String? selectedCategory;
+  final String? selectedSort;
+  final bool onlyOffers;
+  final VoidCallback onClose;
+  final ValueChanged<String?> onSelectCategory;
+  final ValueChanged<String?> onSelectSort;
+  final ValueChanged<bool> onToggleOffers;
+  final VoidCallback onClearAll;
+
+  const _MobileFilterPanel({
+    required this.categorias,
+    required this.selectedCategory,
+    required this.selectedSort,
+    required this.onlyOffers,
+    required this.onClose,
+    required this.onSelectCategory,
+    required this.onSelectSort,
+    required this.onToggleOffers,
+    required this.onClearAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.background,
+      elevation: 0,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(bottom: BorderSide(color: AppColors.border)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Filtros', style: AppTypography.editorial(fontSize: 24)),
+                  StorefrontIconButton(
+                    icon: Icons.close,
+                    tooltip: 'Cerrar filtros',
+                    onPressed: onClose,
                   ),
                 ],
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: (isAgotado || _isAdding) ? null : _onAddToCart,
-                icon: _isAdding
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.add_shopping_cart),
-                label: Text(
-                  isAgotado
-                      ? 'Agotado'
-                      : _isAdding
-                          ? 'Procesando...'
-                          : 'Agregar',
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor:
-                      isAgotado || _isAdding ? Colors.grey : Colors.orange,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                children: [
+                  Text(
+                    'CATEGORÍA',
+                    style: AppTypography.ui(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.5,
+                      color: AppColors.textMuted,
+                    ),
                   ),
-                  textStyle: const TextStyle(fontSize: 13),
-                ),
+                  const SizedBox(height: AppSpacing.sm),
+                  _MobileFilterOption(
+                    label: 'Todas las categorías',
+                    selected: selectedCategory == null,
+                    onTap: () {
+                      onSelectCategory(null);
+                      onClose();
+                    },
+                  ),
+                  for (final cat in categorias)
+                    _MobileFilterOption(
+                      label: cat,
+                      selected: selectedCategory?.toLowerCase() ==
+                          cat.toLowerCase(),
+                      onTap: () {
+                        onSelectCategory(cat);
+                        onClose();
+                      },
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+                    child: Divider(height: 1, color: AppColors.border),
+                  ),
+                  _EditorialFilterToggle(
+                    label: 'Solo piezas con descuento',
+                    active: onlyOffers,
+                    onTap: () => onToggleOffers(!onlyOffers),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+                    child: Divider(height: 1, color: AppColors.border),
+                  ),
+                  Text(
+                    'ORDENAR POR',
+                    style: AppTypography.ui(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.5,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  _MobileFilterOption(
+                    label: 'Destacados',
+                    selected: selectedSort == null,
+                    onTap: () {
+                      onSelectSort(null);
+                      onClose();
+                    },
+                  ),
+                  _MobileFilterOption(
+                    label: 'Precio: menor a mayor',
+                    selected: selectedSort == 'asc',
+                    onTap: () {
+                      onSelectSort('asc');
+                      onClose();
+                    },
+                  ),
+                  _MobileFilterOption(
+                    label: 'Precio: mayor a menor',
+                    selected: selectedSort == 'desc',
+                    onTap: () {
+                      onSelectSort('desc');
+                      onClose();
+                    },
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: StorefrontActionButton(
+                label: 'Limpiar filtros',
+                variant: StorefrontButtonVariant.outline,
+                expand: true,
+                onPressed: onClearAll,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileFilterOption extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _MobileFilterOption({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: AppTypography.ui(
+                fontSize: 14.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.primary : AppColors.textPrimary,
+              ),
+            ),
+            if (selected)
+              const Icon(Icons.check, size: 16, color: AppColors.primary),
+          ],
+        ),
       ),
     );
   }

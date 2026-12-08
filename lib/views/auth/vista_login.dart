@@ -1,7 +1,5 @@
 import 'package:final_project/viewmodels/auth/auth_viewmodel.dart';
 import 'package:final_project/viewmodels/auth/viewmodel_login.dart';
-import 'package:final_project/viewmodels/productos/productos_viewmodel.dart';
-import 'package:final_project/views/home/widgets/custom_appbar_home.dart';
 import 'package:final_project/views/home/widgets/custom_footer.dart';
 import 'package:final_project/views/home/widgets/custom_showdialog.dart';
 import 'package:flutter/material.dart';
@@ -74,25 +72,10 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 600;
     final authVM = context.watch<AuthViewModel>();
-    final productos = context.watch<ProductViewModel>().todosLosProductos;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF4E3D0),
-      drawer: UniversalTopBar.buildDrawer(context),
-      endDrawer: UniversalTopBar.buildCartDrawer(context),
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(60),
-        child: UniversalTopBar(
-          useSliver: false,
-          appBarColor: const Color.fromARGB(255, 51, 51, 51),
-          allProducts: productos,
-          searchController: _searchController,
-          onSearchSubmitted: (q) =>
-              context.go('/catalogo?q=${Uri.encodeComponent(q)}'),
-        ),
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
+    return Container(
+      color: const Color(0xFFF4E3D0),
+      child: LayoutBuilder(
           builder: (context, constraints) {
             return SingleChildScrollView(
               child: ConstrainedBox(
@@ -214,8 +197,9 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   const Text('¿No tienes cuenta? '),
                                   TextButton(
@@ -239,7 +223,6 @@ class _LoginPageState extends State<LoginPage> {
             );
           },
         ),
-      ),
     );
   }
 }
